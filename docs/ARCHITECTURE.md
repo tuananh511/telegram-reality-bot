@@ -1,0 +1,34 @@
+# Kiến trúc
+
+| Đường dẫn | Vai trò | Gọi mạng |
+|---|---|---|
+| `main.py` | Điểm chạy, chỉ gọi `bot.app.main()` | |
+| `bot/app.py` | Luồng của một lần chạy, quyết định mã thoát | |
+| `bot/config.py` | Secret, giờ nghỉ, tỉ lệ gửi | |
+| `bot/content.py` | Chủ đề, prompt, luật lọc. Hàm thuần | |
+| `bot/gemini.py` | Gọi Gemini, đổi model dự phòng | Gemini |
+| `bot/telegram.py` | Gửi tin | Telegram |
+| `bot/history.py` | Đọc, ghi `used_messages.json` | |
+| `bot/safelog.py` | Che thông tin trước khi in log | |
+| `tests/test_main.py` | Chạy `main.py` trọn vòng với dịch vụ giả | |
+| `tests/test_content.py` | Luật nội dung và hàm che thông tin | |
+| `.github/workflows/bot.yml` | Chạy bot rồi commit lịch sử | |
+| `.github/workflows/test.yml` | Chạy test khi push hoặc mở pull request, không dùng secret | |
+
+## Thứ tự trong một lần chạy
+
+1. Thiếu secret thì lỗi ngay.
+2. Giờ nghỉ, rồi bốc 25%. Phần lớn lần chạy dừng ở đây, chưa tốn lượt gọi Gemini.
+3. Đọc lịch sử.
+4. Gemini viết quote, chấm điểm, so ý với 20 câu gần nhất: tối đa ba lượt gọi, không tính lần thử model dự phòng.
+5. Luật lọc trong mã: độ dài, cụm từ cấm, cách mở đầu, chủ đề cấm, trùng nguyên văn.
+6. Gửi Telegram, lưu lịch sử. Bước sau của workflow commit file.
+
+## Những chỗ dễ sửa hỏng
+
+- **Lỗi của `requests` chứa cả URL, mà URL Telegram chứa token.** `telegram.send` chỉ giữ tên loại lỗi và dùng `from None`.
+- **HTTP 200 chưa chắc là thành công.** Phải kiểm tra thêm `ok` trong JSON.
+- **Lưu lịch sử trước khi gửi** thì tin gửi hỏng vẫn bị tính là đã dùng.
+- **File lịch sử hỏng phải báo lỗi**, không coi là rỗng. Nếu không, lần gửi sau sẽ ghi đè mất toàn bộ.
+- **Bước commit chỉ chạy khi bot thoát với mã 0.** Đừng thêm `if: always()`.
+- **`config.py` đọc biến môi trường lúc import.** Test phải nạp lại gói `bot` cho mỗi lần chạy.

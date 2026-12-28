@@ -1,52 +1,77 @@
-# Daily Quote Telegram Bot
-> Send daily reality-based quotes via Telegram.
+# Telegram Reality Bot
 
-![Release](https://img.shields.io/github/v/release/tuananh511/telegram-reality-bot)
 ![License](https://img.shields.io/github/license/tuananh511/telegram-reality-bot)
-![Build](https://img.shields.io/github/actions/workflow/status/tuananh511/telegram-reality-bot/main.yml)
+![Bot](https://img.shields.io/github/actions/workflow/status/tuananh511/telegram-reality-bot/bot.yml?label=bot)
+![Test](https://img.shields.io/github/actions/workflow/status/tuananh511/telegram-reality-bot/test.yml?label=test)
 
-## Overview
-Bot Telegram tự động gửi những đoạn quote ngắn bằng tiếng Việt mang cảm giác sâu lắng, trưởng thành và đời thực — giống các caption chữa lành, suy ngẫm về cuộc sống, gia đình, cô đơn, thời gian và hành trình trưởng thành. Nếu trong ngày có sự kiện đặc biệt (lễ, ngày kỷ niệm, sự kiện quốc tế...), bot tự động gắn thêm phần thông báo phía trên quote. Lịch chạy được điều khiển bởi **cron-job.org**, gọi tới GitHub Actions API (`workflow_dispatch`) theo chu kỳ đặt trước — bot vẫn thực thi trên GitHub-hosted runner nên không cần VPS hay server riêng.
+Bot Telegram gửi những câu quote ngắn bằng tiếng Việt về đời sống, các mối quan hệ và tâm lý. Gemini viết, tự chấm điểm và tự loại câu trùng ý trước khi gửi.
 
-## Features
-- Gửi quote theo lịch, kích hoạt bởi cron-job.org qua GitHub Actions `workflow_dispatch`
-- Chống trùng nội dung
-- Tự động phát hiện sự kiện đặc biệt trong ngày và gắn thông báo
-- Random tần suất gửi để tránh spam (15% khi không có event, luôn gửi khi có event)
-- Không chạy trong khung giờ nghỉ (23:00 → 08:00)
-- Sinh quote bằng Google Gemini API (`gemini-3.1-flash-lite`), theme random (gia đình, trưởng thành, cô đơn, thời gian, chữa lành, v.v.)
-- Không cần VPS, chi phí gần như bằng 0
+*A Telegram bot that posts short, reality-based Vietnamese quotes. Gemini writes, scores and de-duplicates them; it runs on GitHub Actions, triggered by cron-job.org. No server needed.*
 
-## Installation
-```bash
-git clone https://github.com/tuananh511/telegram-reality-bot.git
-cd telegram-reality-bot
-pip install -r requirements.txt
+## Có gì
+
+- Mỗi lần được gọi có 25% cơ hội đi tiếp tới bước viết quote, để giờ gửi không đều như máy.
+- Nghỉ từ 23:00 đến 08:00 giờ Việt Nam.
+- 15 nhóm chủ đề, chọn ngẫu nhiên.
+- Chỉ gửi câu được chấm từ 8 điểm và khác ý với 20 câu gần nhất.
+- Tự chuyển sang model Gemini dự phòng khi model chính ngừng hỗ trợ, và nhắn Telegram báo nếu mọi model đều hỏng.
+- Không cần VPS: chạy trên GitHub Actions, lịch do cron-job.org gọi.
+
+## Một lần chạy
+
+```
+cron-job.org ──> GitHub Actions (bot.yml) ──> giờ nghỉ? ──> bốc 25% ──> Gemini viết
+                                                                            │
+used_messages.json <── lưu <── Telegram nhận tin <── gửi <── luật lọc <── chấm điểm, so trùng ý
 ```
 
-Cần thiết lập các biến môi trường (dùng GitHub Secrets):
-- `TELEGRAM_BOT_TOKEN`
-- `TELEGRAM_CHAT_ID`
-- `GEMINI_API_KEY`
+| Kết quả | Job |
+|---|---|
+| Đã gửi | Xanh |
+| Chủ động bỏ qua: giờ nghỉ, không trúng 25%, điểm thấp, trùng, vi phạm luật nội dung | Xanh |
+| Lỗi thật: Gemini, Telegram, thiếu secret, không đọc hoặc ghi được lịch sử | Đỏ |
 
-Trên GitHub: **Settings → Actions → General → Workflow permissions**, đảm bảo workflow được phép chạy qua `workflow_dispatch`. Sau đó tạo một Personal Access Token (scope `repo`/`workflow`) để cron-job.org dùng gọi API.
+## Cài đặt
 
-## Usage
-Chạy thủ công (test cục bộ):
-```bash
-python main.py
+1. Fork hoặc clone repo.
+2. Thêm ba secret ở **Settings → Secrets and variables → Actions**: `BOT_TOKEN`, `CHAT_ID`, `GEMINI_API_KEY`.
+3. Vào **Actions → Reality Bot → Run workflow** để chạy thử.
+4. Cho cron-job.org gọi định kỳ:
+
+   ```
+   POST https://api.github.com/repos/tuananh511/telegram-reality-bot/actions/workflows/bot.yml/dispatches
+   ```
+
+Hướng dẫn từng bước, gồm cách tạo token và cấu hình cron: [docs/SETUP.md](docs/SETUP.md).
+
+## Test
+
+Dùng Gemini và Telegram giả, không gửi tin thật, không cần cài gói nào:
+
+```sh
+python -m unittest discover -s tests -v
 ```
 
-Chạy tự động: cron-job.org được cấu hình gọi định kỳ tới endpoint:
-POST https://api.github.com/repos/tuananh511/telegram-reality-bot/actions/workflows/main.yml/dispatches
-kèm header `Authorization: Bearer <PAT>` và body `{"ref": "main"}`. Mỗi lần chạy, bot tự kiểm tra khung giờ (08:00–23:00), sự kiện trong ngày, sinh quote mới, kiểm tra trùng, và quyết định gửi. State được lưu trong `used_messages.json` và `event_sent.json`.
+## Phát triển tiếp
 
-## Roadmap
-- [ ] Habit tracking
-- [ ] Reminder tích hợp
-- [ ] AI companion layer
-- [ ] Personal assistant layer
-- [ ] Hỗ trợ multi-user (cần VPS/webhook server 24/7)
+Bắt đầu từ [AGENTS.md](AGENTS.md): dùng được cho cả người mới lẫn AI ở phiên làm việc khác.
 
-## License
-MIT
+| Tài liệu | Trả lời câu hỏi |
+|---|---|
+| [PROGRESS.md](PROGRESS.md) | Đang ở đâu, còn gì chưa kiểm chứng, làm gì tiếp |
+| [docs/SETUP.md](docs/SETUP.md) | Cài đặt từ đầu, cấu hình cron-job.org, chạy trên máy |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Mã chia thế nào và vì sao |
+| [docs/OPERATIONS.md](docs/OPERATIONS.md) | Đọc log, job đỏ thì làm gì |
+| [CHANGELOG.md](CHANGELOG.md) | Đã thay đổi những gì |
+
+## Ý tưởng về sau
+
+- [ ] Theo dõi thói quen
+- [ ] Nhắc việc
+- [ ] Lớp AI trò chuyện
+- [ ] Lớp trợ lý cá nhân
+- [ ] Nhiều người dùng (cần server webhook chạy 24/7)
+
+## Giấy phép
+
+[MIT](LICENSE)

@@ -1,7 +1,6 @@
 name: Reality Bot
 on:
   workflow_dispatch:
-  push:
 jobs:
   run-bot:
     runs-on: ubuntu-latest
