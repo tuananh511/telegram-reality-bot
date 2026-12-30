@@ -1,0 +1,34 @@
+name: Chọn model Gemini
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: "Tên model, ví dụ: Gemini 3.5 Flash-Lite. Để trống = xem hướng dẫn, auto = về mặc định"
+        type: string
+        required: false
+permissions:
+  contents: write
+jobs:
+  choose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r requirements.txt
+      - name: Xem hoặc đổi model
+        shell: bash # có pipefail, để lỗi của python không bị tee che mất
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          MODEL: ${{ inputs.model }}
+        run: python -m bot.models "$MODEL" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Lưu lựa chọn
+        run: |
+          if [ -z "$(git status --porcelain gemini_model.txt)" ]; then exit 0; fi
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add -A gemini_model.txt
+          git commit -m "Doi model Gemini: $(cat gemini_model.txt 2>/dev/null || echo mac dinh)"
+          git pull --rebase
+          git push

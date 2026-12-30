@@ -20,6 +20,8 @@ Test không ra mạng. **Đừng chạy `python main.py` với secret thật đ�
 - **Bỏ qua khác với lỗi.** Chủ động bỏ qua thì `run()` trả về lý do và job xanh. Lỗi thật thì raise và job đỏ. Đừng nuốt lỗi.
 - **Chỉ lưu quote sau khi Telegram xác nhận đã nhận.**
 - **Không đổi prompt, nhịp gửi hay luật lọc** nếu chủ repo không yêu cầu. Đây là giọng của bot.
+- **Bot phải chạy được miễn phí.** Không đặt model trả phí làm mặc định.
+- **Đừng ghi cứng danh sách model miễn phí**: Google đổi liên tục. Lý do của cách chọn hiện tại nằm ở đầu `bot/models.py`.
 - **`bot.yml` chỉ có `workflow_dispatch`.** Thêm `push` thì mỗi lần sửa mã là một lần có thể gửi tin.
 - **Không đổi tên `bot.yml`**: URL trong cron-job.org trỏ thẳng vào tên file này.
 - **Không sửa tay `used_messages.json`** trong cùng commit với mã: bot commit file này thường xuyên nên rất dễ xung đột.
@@ -31,7 +33,9 @@ Test không ra mạng. **Đừng chạy `python main.py` với secret thật đ�
 |---|---|
 | Đổi prompt, chủ đề, câu cấm, điểm tối thiểu | `bot/content.py` |
 | Đổi giờ nghỉ, tỉ lệ gửi | `bot/config.py`, rồi README |
-| Đổi hoặc thêm model Gemini | `MODEL_CANDIDATES` trong `bot/gemini.py` |
+| Đổi model Gemini | Actions → **Chọn model Gemini** (ghi `gemini_model.txt`), không cần sửa mã |
+| Đổi model mặc định và dự phòng | `MODEL_CANDIDATES` trong `bot/gemini.py` |
+| Đổi cách chọn model | `bot/models.py` (đọc phần đầu file trước) |
 | Đổi cách gửi, định dạng tin | `bot/telegram.py`, `message()` trong `bot/content.py` |
 | Thêm một lý do bỏ qua | `reject_reason()` trong `bot/content.py`, thêm vào `test_content_skips` |
 | Thêm secret | `bot/config.py`, `bot.yml`, `.env.example`, `docs/SETUP.md`, và `redact()` |

@@ -2,6 +2,14 @@
 
 Repo chưa đánh số phiên bản, nên ghi theo ngày. Các mục trước 2026-12-28 tóm tắt từ lịch sử git.
 
+## 2026-12-30
+
+- Thêm workflow **Chọn model Gemini**: gõ tên model xem trên trang giá của Google, bot dò ra tên kỹ thuật và lưu vào `gemini_model.txt`. Chưa chọn thì bot vẫn dùng model cũ.
+- Model hết lượt (429), quá tải (5xx), treo quá 60 giây, bị gỡ hoặc không miễn phí thì bot tự sang model khác, cuối cùng là bản Flash mới nhất. Trước đây chỉ đổi khi model bị gỡ.
+- Log ghi lý do hỏng của từng model. Chỉ nhắn Telegram khi không model nào dùng được nữa.
+- Log có dòng `MODEL: ...`. Tin cảnh báo khi mọi model đều hỏng chỉ tới workflow này.
+- Bước commit lịch sử lấy bản mới trước khi push, nên không hỏng khi có người push lúc bot đang chạy.
+
 ## 2026-12-28
 
 - Log chỉ còn status code và mô tả lỗi của Telegram; token, chat id, username được che.

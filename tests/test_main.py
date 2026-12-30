@@ -49,6 +49,24 @@ class FakeConnectionError(FakeRequestException):
     pass
 
 
+class FakeTimeout(FakeRequestException):
+    pass
+
+
+class ApiError(Exception):
+    """Giống google.genai.errors.APIError: có mã HTTP trong `code`."""
+    def __init__(self, code, text=""):
+        super().__init__(f"{code} {text}")
+        self.code = code
+
+
+NOT_FOUND = ApiError(404, "NOT_FOUND")
+NOT_FREE = ApiError(429, "RESOURCE_EXHAUSTED free_tier_requests, limit: 0, model: x")
+OUT_OF_QUOTA = ApiError(429, "RESOURCE_EXHAUSTED free_tier_requests, limit: 20, model: x")
+BUSY = ApiError(503, "UNAVAILABLE")
+DEFAULTS = ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-2.5-flash-lite"]
+
+
 class FakeResponse:
     def __init__(self, status, body):
         self.status_code = status
@@ -63,7 +81,8 @@ class Result:
 
 
 def run_bot(gemini=(QUOTE, "9", "UNIQUE"), telegram=(200, OK_BODY),
-            hour_utc=3, rand=0.9, memory=OLD, save_fails=False, env=None, main=MAIN):
+            hour_utc=3, rand=0.9, memory=OLD, save_fails=False, env=None, main=MAIN,
+            chosen=None, listing=()):
     """hour_utc=3 là 10h sáng giờ VN. `gemini`: các câu trả lời hoặc Exception, theo thứ tự."""
     result = Result()
     result.sent, result.models, result.prompts = [], [], []
@@ -77,9 +96,13 @@ def run_bot(gemini=(QUOTE, "9", "UNIQUE"), telegram=(200, OK_BODY),
             raise answer
         return types.SimpleNamespace(text=answer)
 
+    def list_models(config):
+        return [types.SimpleNamespace(name=f"models/{n}", display_name=None,
+                                      supported_actions=["generateContent"]) for n in listing]
+
     genai = types.ModuleType("google.genai")
-    genai.Client = lambda api_key: types.SimpleNamespace(
-        models=types.SimpleNamespace(generate_content=generate_content))
+    genai.Client = lambda **kwargs: types.SimpleNamespace(
+        models=types.SimpleNamespace(generate_content=generate_content, list=list_models))
     google = types.ModuleType("google")
     google.genai = genai
 
@@ -94,6 +117,7 @@ def run_bot(gemini=(QUOTE, "9", "UNIQUE"), telegram=(200, OK_BODY),
     requests = types.ModuleType("requests")
     requests.post = post
     requests.RequestException = FakeRequestException
+    requests.Timeout = FakeTimeout
 
     class FakeDatetime(real_datetime.datetime):
         @classmethod
@@ -118,10 +142,13 @@ def run_bot(gemini=(QUOTE, "9", "UNIQUE"), telegram=(200, OK_BODY),
         try:
             before = memory if isinstance(memory, str) else json.dumps(memory, ensure_ascii=False)
             Path("used_messages.json").write_text(before, encoding="utf-8")
+            if chosen is not None:
+                Path("gemini_model.txt").write_text(chosen, encoding="utf-8")
             with mock.patch.dict(sys.modules, {"google": google, "google.genai": genai,
                                                "requests": requests}), \
                     mock.patch.dict(os.environ, env), \
                     mock.patch.object(real_datetime, "datetime", FakeDatetime), \
+                    mock.patch("time.sleep"), \
                     mock.patch.object(random, "random", lambda: rand), \
                     mock.patch("builtins.open", fake_open), \
                     mock.patch("builtins.exit", sys.exit, create=True), \
@@ -240,7 +267,7 @@ class BotTest(unittest.TestCase):
         for step in range(3):  # sinh quote, chấm điểm, kiểm tra trùng
             with self.subTest(step=step):
                 answers = [QUOTE, "9", "UNIQUE"][:step]
-                r = run_bot(gemini=answers + [RuntimeError(f"429 quota, key {GEMINI_KEY}")])
+                r = run_bot(gemini=answers + [ApiError(400, f"API key not valid: {GEMINI_KEY}")])
                 self.assertFailed(r)
                 self.assertEqual(r.sent, [])
 
@@ -263,27 +290,63 @@ class BotTest(unittest.TestCase):
                 self.assertEqual(r.sent, [])
 
     # ---- đổi model ----
-    def test_model_fallback(self):
-        r = run_bot(gemini=(RuntimeError("404 model not found"), QUOTE, "9", "UNIQUE"))
+    def test_chosen_model_is_used_first(self):
+        r = run_bot(chosen="gemini-moi\n")
+        self.assertEqual(r.models, ["gemini-moi"] * 3)
+        self.assertIn("MODEL: gemini-moi", r.log)
+
+    def test_broken_model_is_replaced_and_not_tried_again(self):
+        for error in (NOT_FOUND, NOT_FREE, OUT_OF_QUOTA, FakeTimeout("treo")):
+            with self.subTest(str(error)):
+                r = run_bot(chosen="gemini-moi", gemini=(error, QUOTE, "9", "UNIQUE"))
+                self.assertEqual(r.code, 0, r.log)
+                self.assertEqual(r.models, ["gemini-moi"] + DEFAULTS[:1] * 3)
+                self.assertEqual(r.memory, OLD + [QUOTE])
+
+    def test_overload_or_empty_answer_is_retried_once(self):
+        for problem in (BUSY, "", None):
+            with self.subTest(str(problem)):
+                r = run_bot(gemini=(problem, QUOTE, "9", "UNIQUE"))
+                self.assertEqual(r.models, DEFAULTS[:1] * 4)
+                r = run_bot(gemini=(problem, problem, QUOTE, "9", "UNIQUE"))
+                self.assertEqual(r.models, DEFAULTS[:1] * 2 + DEFAULTS[1:2] * 3)
+
+    def test_model_can_be_replaced_halfway(self):
+        r = run_bot(gemini=(QUOTE, OUT_OF_QUOTA, "9", "UNIQUE"))
         self.assertEqual(r.code, 0, r.log)
-        self.assertNotEqual(r.models[0], r.models[1])
-        self.assertEqual(r.memory, OLD + [QUOTE])
+        self.assertEqual(r.models, DEFAULTS[:1] * 2 + DEFAULTS[1:2] * 2)
+
+    def test_choosing_a_default_does_not_try_it_twice(self):
+        r = run_bot(chosen=DEFAULTS[1], gemini=[NOT_FOUND] * 3)
+        self.assertEqual(r.models, [DEFAULTS[1], DEFAULTS[0], DEFAULTS[2]])
+
+    def test_finds_newest_flash_when_every_default_is_dead(self):
+        r = run_bot(gemini=[NOT_FOUND] * 3 + [BUSY] * 2 + [QUOTE, "9", "UNIQUE"],
+                    listing=["gemini-3.9-flash", "gemini-3.10-flash", "gemini-4-flash-tts",
+                             "gemini-4.1-flash-lite", "gemini-helium"])
+        self.assertEqual(r.code, 0, r.log)
+        self.assertEqual(r.models[3:], ["gemini-3.10-flash"] * 2 + ["gemini-4.1-flash-lite"] * 3)
 
     def test_all_models_dead_alerts_and_fails(self):
-        dead = [RuntimeError("404 model not found")] * 3
-        r = run_bot(gemini=dead)
+        r = run_bot(gemini=[NOT_FOUND, NOT_FREE, NOT_FOUND])
         self.assertFailed(r)
         self.assertEqual(len(r.sent), 1)
-        self.assertIn("MODEL_CANDIDATES", r.sent[0][1]["text"])
+        self.assertIn("Chọn model Gemini", r.sent[0][1]["text"])
         self.assertIn("TELEGRAM ALERT: 200", r.log)
 
+    def test_quota_or_overload_fails_without_messaging_the_chat(self):
+        r = run_bot(gemini=[OUT_OF_QUOTA, NOT_FOUND, BUSY, BUSY])
+        self.assertFailed(r)
+        self.assertEqual(r.sent, [])
+        self.assertIn("gemini-3.1-flash-lite: het luot mien phi (429)", r.log)
+
     def test_alert_failure_keeps_original_error(self):
-        r = run_bot(gemini=[RuntimeError("404 model not found")] * 3,
+        r = run_bot(gemini=[NOT_FOUND] * 3,
                     telegram=(401, {"ok": False, "error_code": 401,
                                     "description": "Unauthorized"}))
         self.assertFailed(r)
         self.assertIn("ALERT ERROR", r.log)
-        self.assertIn("ERROR: RuntimeError: 404 model not found", r.log)
+        self.assertIn("ERROR: GeminiError: gemini-3.1-flash-lite: da bi go", r.log)
 
 
 if __name__ == "__main__":

@@ -28,6 +28,7 @@ jobs:
           if [ -f used_messages.json ]; then
             git add used_messages.json
             git commit -m "update memory" || echo "Khong co gi thay doi de commit"
+            git pull --rebase
             git push
           else
             echo "used_messages.json khong ton tai sau khi chay - bo qua buoc commit (co the do bot khong gui quote lan nay, hoac file chua tung duoc tao)."
